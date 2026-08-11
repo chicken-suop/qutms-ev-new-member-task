@@ -130,18 +130,27 @@ GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPI
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  GPIO_PinState BTN1_prev_status = BUTTON_RELEASED;
+  uint32_t start_time = -1;
+
   while (1)
   {
-//	  Read the button state in your main loop (HAL_GPIO_ReadPin())
-//	  light LED1 only while the button is held.
+//	  Get the buzzer to sound briefly (e.g. 200 ms) every time the button is pressed (not held).
 	  GPIO_PinState BTN1_status = HAL_GPIO_ReadPin_Debounced(BTN1_GPIO_Port, BTN1_Pin);
 
 
-	  if (BTN1_status == BUTTON_PRESSED) {
-		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
-	  } else {
-		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
+//	  the **first** moment the button was *just* pressed
+	  if (BTN1_status == BUTTON_PRESSED && BTN1_prev_status == BUTTON_RELEASED) {
+		  HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_SET);
+		  start_time = HAL_GetTick();
 	  }
+
+	  if (start_time != -1 && HAL_GetTick()-start_time >= 200) {
+		  HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);
+		  start_time = -1;
+	  }
+
+	  BTN1_prev_status = BTN1_status;
 
     /* USER CODE END WHILE */
 
