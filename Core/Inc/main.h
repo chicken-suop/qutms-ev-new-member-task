@@ -80,6 +80,8 @@ void Error_Handler(void);
 #define T_SWO_GPIO_Port GPIOB
 #define BTN1_Pin GPIO_PIN_5
 #define BTN1_GPIO_Port GPIOB
+#define BUTTON_PRESSED   GPIO_PIN_RESET
+#define BUTTON_RELEASED  GPIO_PIN_SET
 
 /* USER CODE BEGIN Private defines */
 

@@ -109,13 +109,39 @@ int main(void)
     Error_Handler();
   }
 
+
+/**
+  * @brief  Double check reading after debounce since mechanical button contact's bounce against
+  * 		each other for a few ms, so high/low flickering is expected, but this gets a clear on/off value
+  */
+GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin)
+{
+	GPIO_PinState a, b;
+	uint8_t attempt = 0;
+
+	do {
+		a = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
+		HAL_Delay(20);
+		b = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
+		attempt++;
+	} while (a != b && attempt < 10);
+	return b;
+}
+
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-//	  toggle the pin, then wait half a second
-	  HAL_GPIO_TogglePin(LED1_GPIO_Port, LED1_Pin);
-	  HAL_Delay(500);
+//	  Read the button state in your main loop (HAL_GPIO_ReadPin())
+//	  light LED1 only while the button is held.
+	  GPIO_PinState BTN1_status = HAL_GPIO_ReadPin_Debounced(BTN1_GPIO_Port, BTN1_Pin);
+
+
+	  if (BTN1_status == BUTTON_PRESSED) {
+		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
+	  } else {
+		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
+	  }
 
     /* USER CODE END WHILE */
 
