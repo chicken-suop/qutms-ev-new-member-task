@@ -22,6 +22,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include "stm32g4xx_hal_rcc.h"
+#include <stdbool.h>
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -57,6 +60,7 @@ static void MX_TIM1_Init(void);
 /* USER CODE BEGIN PFP */
 
 GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin);
+static inline uint32_t GetTimerClockFreq(uint32_t pclk_freq, uint32_t ppre_bit);
 
 /* USER CODE END PFP */
 
@@ -118,30 +122,42 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
+  // Goal: make timer hardware generate waveform indefinitely
+
+  // terminology:
+  // PCLK2: "Peripheral CLK" of bus 2 (APB2)
+  // APB2: physical bus 2's name
+  // timer_clock: CPU clock speed after various prescaler applied
+  // period: length of full cycle in ticks
+  // pulse: number of ticks in each cycle where output flips from high to low
+  // duty_cycle: percentage of each cycle where signal (pulse) is high
+  // frequency: cycles per second
+
   GPIO_PinState BTN1_prev_status = BUTTON_RELEASED;
   uint32_t start_time = -1;
   uint32_t tone_pitches_hz[] = {2594, 5000, 10000, 20000};
   uint32_t i = 0;
   uint32_t tone_duration_ms= 200;
+  // Note: TIM1 is on APB2 (see __HAL_RCC_TIM1_CLK_ENABLE) <- fixed prop of silicon itself
+  // APB2 is equivalent to PCLK2
+  uint32_t timer_clock = GetTimerClockFreq(HAL_RCC_GetPCLK2Freq(), RCC_CFGR_PPRE2);
+  uint32_t duty_cycle = 50; // because a 50% duty cycle gives us a simple square wave
 
-  // Make timer hardware generate a waveform indefinitely:
+  // see sConfigOC.Pulse for initial pulse_width
+
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
 
   while (1)
   {
-//	  Get the buzzer to sound briefly (e.g. 200 ms) every time the button is pressed (not held).
 	  GPIO_PinState BTN1_status = HAL_GPIO_ReadPin_Debounced(BTN1_GPIO_Port, BTN1_Pin);
 
-//	  the **first** moment the button was *just* pressed
 	  if (BTN1_status == BUTTON_PRESSED && BTN1_prev_status == BUTTON_RELEASED) {
-		  // frequency = timer_clock / ((prescaler + 1) * (period + 1))
+		  // frequency = timer_clock / ((timer_prescaler + 1) * (period + 1))
 		  // duty_cycle = (pulse / period) * 100
-		  // duty_cycle: fraction of each cycle the signal (pulse) is high
-		  // period: how long a full cycle is
-		  uint32_t timer_clock = HAL_RCC_GetSysClockFreq();
-		  uint32_t frequency = tone_pitches_hz[i];
-		  uint32_t duty_cycle = 50; // because a 50% duty cycle gives us a simple square wave
-		  uint32_t period = ((timer_clock/frequency)/(htim1.Init.Prescaler + 1)) - 1;
+		  uint32_t desired_frequency = tone_pitches_hz[i];
+		  // note: htim1.Init.Prescaler != APB's prescaler
+		  uint32_t period = ((timer_clock/desired_frequency)/(htim1.Init.Prescaler + 1)) - 1;
 		  uint32_t pulse_width = (duty_cycle * period) / 100;
 
 		  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pulse_width);
@@ -151,15 +167,12 @@ int main(void)
 	  }
 
 	  if (start_time != -1 && HAL_GetTick()-start_time >= tone_duration_ms) {
-		  // pulse_width of 0 is equivalent to setting duty cycle to 0 aka silencing the buzzer
+		  // pulse_width of 0 is equivalent to setting duty cycle to 0 i.e. silencing the buzzer
 		  uint32_t pulse_width = 0;
 		  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pulse_width);
 		  start_time = -1;
 	  }
 	  BTN1_prev_status = BTN1_status;
-
-//	  change the PWM's freq or duty cycle to produce diff tones when the button is pressed
-
 
     /* USER CODE END WHILE */
 
@@ -304,16 +317,6 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin : LED1_Pin */
-  GPIO_InitStruct.Pin = LED1_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(LED1_GPIO_Port, &GPIO_InitStruct);
-
   /*Configure GPIO pin : BTN1_Pin */
   GPIO_InitStruct.Pin = BTN1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
@@ -328,7 +331,7 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 /**
-  * @brief  Double check reading after debounce since mechanical button contact's bounce against
+  * @brief  Double check reading after debounce since mechanical button contacts bounce against
   *           each other for a few ms, so high/low flickering is expected, but this gets a clear on/off value
   */
 GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin)
@@ -343,6 +346,15 @@ GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPI
               attempt++;
       } while (a != b && attempt < 10);
       return b;
+}
+
+static inline uint32_t GetTimerClockFreq(uint32_t pclk_freq, uint32_t ppre_bit)
+{
+    // Timers run at 2x their APB bus whenever that bus is prescaled below full
+    // speed, so timer resolution doesn't degrade just because the bus does.
+	// see: https://web.archive.org/web/20260812065053/https://community.st.com/stm32-mcus-products-25/function-to-return-value-of-apb1-apb2-timer-clocks-72660
+    bool apb_prescaler_is_div1 = (RCC->CFGR & ppre_bit) == 0;
+    return apb_prescaler_is_div1 ? pclk_freq : (2 * pclk_freq);
 }
 
 /* USER CODE END 4 */
