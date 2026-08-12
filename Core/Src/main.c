@@ -32,6 +32,8 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -42,6 +44,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 COM_InitTypeDef BspCOMInit;
+TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
 
@@ -50,7 +53,10 @@ COM_InitTypeDef BspCOMInit;
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_TIM1_Init(void);
 /* USER CODE BEGIN PFP */
+
+GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin);
 
 /* USER CODE END PFP */
 
@@ -88,6 +94,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
@@ -109,48 +116,50 @@ int main(void)
     Error_Handler();
   }
 
-
-/**
-  * @brief  Double check reading after debounce since mechanical button contact's bounce against
-  * 		each other for a few ms, so high/low flickering is expected, but this gets a clear on/off value
-  */
-GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin)
-{
-	GPIO_PinState a, b;
-	uint8_t attempt = 0;
-
-	do {
-		a = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
-		HAL_Delay(20);
-		b = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
-		attempt++;
-	} while (a != b && attempt < 10);
-	return b;
-}
-
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   GPIO_PinState BTN1_prev_status = BUTTON_RELEASED;
   uint32_t start_time = -1;
+  uint32_t tone_pitches_hz[] = {2594, 5000, 10000, 20000};
+  uint32_t i = 0;
+  uint32_t tone_duration_ms= 200;
+
+  // Make timer hardware generate a waveform indefinitely:
+  HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
 
   while (1)
   {
 //	  Get the buzzer to sound briefly (e.g. 200 ms) every time the button is pressed (not held).
 	  GPIO_PinState BTN1_status = HAL_GPIO_ReadPin_Debounced(BTN1_GPIO_Port, BTN1_Pin);
 
-
 //	  the **first** moment the button was *just* pressed
 	  if (BTN1_status == BUTTON_PRESSED && BTN1_prev_status == BUTTON_RELEASED) {
-		  HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_SET);
+		  // frequency = timer_clock / ((prescaler + 1) * (period + 1))
+		  // duty_cycle = (pulse / period) * 100
+		  // duty_cycle: fraction of each cycle the signal (pulse) is high
+		  // period: how long a full cycle is
+		  uint32_t timer_clock = HAL_RCC_GetSysClockFreq();
+		  uint32_t frequency = tone_pitches_hz[i];
+		  uint32_t duty_cycle = 50; // because a 50% duty cycle gives us a simple square wave
+		  uint32_t period = ((timer_clock/frequency)/(htim1.Init.Prescaler + 1)) - 1;
+		  uint32_t pulse_width = (duty_cycle * period) / 100;
+
+		  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pulse_width);
+
 		  start_time = HAL_GetTick();
+		  i = (i + 1) % ARRAY_LEN(tone_pitches_hz);
 	  }
 
-	  if (start_time != -1 && HAL_GetTick()-start_time >= 200) {
-		  HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);
+	  if (start_time != -1 && HAL_GetTick()-start_time >= tone_duration_ms) {
+		  // pulse_width of 0 is equivalent to setting duty cycle to 0 aka silencing the buzzer
+		  uint32_t pulse_width = 0;
+		  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pulse_width);
 		  start_time = -1;
 	  }
-
 	  BTN1_prev_status = BTN1_status;
+
+//	  change the PWM's freq or duty cycle to produce diff tones when the button is pressed
+
 
     /* USER CODE END WHILE */
 
@@ -206,6 +215,78 @@ void SystemClock_Config(void)
 }
 
 /**
+  * @brief TIM1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM1_Init(void)
+{
+
+  /* USER CODE BEGIN TIM1_Init 0 */
+
+  /* USER CODE END TIM1_Init 0 */
+
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
+  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};
+
+  /* USER CODE BEGIN TIM1_Init 1 */
+
+  /* USER CODE END TIM1_Init 1 */
+  htim1.Instance = TIM1;
+  htim1.Init.Prescaler = 0;
+  htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim1.Init.Period = 65535;
+  htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim1.Init.RepetitionCounter = 0;
+  htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_PWM_Init(&htim1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterOutputTrigger2 = TIM_TRGO2_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim1, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
+  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+  if (HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sBreakDeadTimeConfig.OffStateRunMode = TIM_OSSR_DISABLE;
+  sBreakDeadTimeConfig.OffStateIDLEMode = TIM_OSSI_DISABLE;
+  sBreakDeadTimeConfig.LockLevel = TIM_LOCKLEVEL_OFF;
+  sBreakDeadTimeConfig.DeadTime = 0;
+  sBreakDeadTimeConfig.BreakState = TIM_BREAK_DISABLE;
+  sBreakDeadTimeConfig.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
+  sBreakDeadTimeConfig.BreakFilter = 0;
+  sBreakDeadTimeConfig.BreakAFMode = TIM_BREAK_AFMODE_INPUT;
+  sBreakDeadTimeConfig.Break2State = TIM_BREAK2_DISABLE;
+  sBreakDeadTimeConfig.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
+  sBreakDeadTimeConfig.Break2Filter = 0;
+  sBreakDeadTimeConfig.Break2AFMode = TIM_BREAK_AFMODE_INPUT;
+  sBreakDeadTimeConfig.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
+  if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &sBreakDeadTimeConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM1_Init 2 */
+
+  /* USER CODE END TIM1_Init 2 */
+  HAL_TIM_MspPostInit(&htim1);
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -224,14 +305,14 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, BUZZER_Pin|LED1_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : BUZZER_Pin LED1_Pin */
-  GPIO_InitStruct.Pin = BUZZER_Pin|LED1_Pin;
+  /*Configure GPIO pin : LED1_Pin */
+  GPIO_InitStruct.Pin = LED1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  HAL_GPIO_Init(LED1_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN1_Pin */
   GPIO_InitStruct.Pin = BTN1_Pin;
@@ -245,6 +326,24 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+/**
+  * @brief  Double check reading after debounce since mechanical button contact's bounce against
+  *           each other for a few ms, so high/low flickering is expected, but this gets a clear on/off value
+  */
+GPIO_PinState HAL_GPIO_ReadPin_Debounced(GPIO_TypeDef const *GPIOx, uint16_t GPIO_Pin)
+{
+      GPIO_PinState a, b;
+      uint8_t attempt = 0;
+
+      do {
+              a = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
+              HAL_Delay(20);
+              b = HAL_GPIO_ReadPin(GPIOx, GPIO_Pin);
+              attempt++;
+      } while (a != b && attempt < 10);
+      return b;
+}
 
 /* USER CODE END 4 */
 
