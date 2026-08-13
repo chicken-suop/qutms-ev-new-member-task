@@ -152,6 +152,13 @@ int main(void)
   {
 	  GPIO_PinState BTN1_status = HAL_GPIO_ReadPin_Debounced(BTN1_GPIO_Port, BTN1_Pin);
 
+	  // light LED1 only while BTN1 is held
+	  if (BTN1_status == BUTTON_PRESSED) {
+		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
+	  } else {
+		  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
+	  }
+
 	  if (BTN1_status == BUTTON_PRESSED && BTN1_prev_status == BUTTON_RELEASED) {
 		  // frequency = timer_clock / ((timer_prescaler + 1) * (period + 1))
 		  // duty_cycle = (pulse / period) * 100
@@ -316,6 +323,16 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin : LED1_Pin */
+  GPIO_InitStruct.Pin = LED1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(LED1_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN1_Pin */
   GPIO_InitStruct.Pin = BTN1_Pin;

@@ -15,17 +15,18 @@
 3. steps following this are all in the main loop
 4. read current hardware button (BTN1) state
     - this is debounced so that flickers caused by metal contacts bouncing don't cause fluctuations in buzzer output, and we can get a simple bool
-5. if the button was just pressed (was released last check, is pressed now):
-6. get an element from the desired frequency array
+5. write LED1 based on that same reading — solidly on while BTN1 is held, off otherwise
+6. if the button was just pressed (was released last check, is pressed now):
+7. get an element from the desired frequency array
     - desired frequencies are just some predefined Hz values in the human-hearable range that I thought would sound different enough
-7. calculate the pulse_width to produce the desired frequency
-8. write the calculated pulse_width to hardware timer 1 (TIM1) channel 1's (CH1) compare register
+8. calculate the pulse_width to produce the desired frequency
+9. write the calculated pulse_width to hardware timer 1 (TIM1) channel 1's (CH1) compare register
     - that updates the live PWM output
     - duty cycle constant of 50% so the output is a simple square wave
-9. start a 200ms timer (record the current tick)
-10. use mod to make sure the chosen frequency index always stays within the available options
-11. once 200ms has passed since the pulse_width was written:
-12. reset pulse_width to 0, effectively silencing the buzzer
+10. start a 200ms timer (record the current tick)
+11. use mod to make sure the chosen frequency index always stays within the available options
+12. once 200ms has passed since the pulse_width was written:
+13. reset pulse_width to 0, effectively silencing the buzzer
 
 ## Any issues you ran into and how you solved them
 
