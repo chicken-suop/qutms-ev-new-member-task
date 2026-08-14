@@ -136,13 +136,13 @@ int main(void)
 
   GPIO_PinState BTN1_prev_status = BUTTON_RELEASED;
   uint32_t start_time = -1;
-  uint32_t tone_pitches_hz[] = {2594, 5000, 10000, 20000};
+  uint32_t tone_pitches_hz[] = {2594, 5000, 5000, 20000};
   uint32_t i = 0;
   uint32_t tone_duration_ms= 200;
   // Note: TIM1 is on APB2 (see __HAL_RCC_TIM1_CLK_ENABLE) <- fixed prop of silicon itself
   // APB2 is equivalent to PCLK2
   uint32_t timer_clock = GetTimerClockFreq(HAL_RCC_GetPCLK2Freq(), RCC_CFGR_PPRE2);
-  uint32_t duty_cycle = 50; // because a 50% duty cycle gives us a simple square wave
+  uint32_t duty_cycles[] = {50, 50, 100, 50}; // because a 50% duty cycle gives us a simple square wave
 
   // see sConfigOC.Pulse for initial pulse_width
 
@@ -163,9 +163,11 @@ int main(void)
 		  // frequency = timer_clock / ((timer_prescaler + 1) * (period + 1))
 		  // duty_cycle = (pulse / period) * 100
 		  uint32_t desired_frequency = tone_pitches_hz[i];
+		  uint32_t desired_duty_cycle = duty_cycles[i];
+
 		  // note: htim1.Init.Prescaler != APB's prescaler
 		  uint32_t period = ((timer_clock/desired_frequency)/(htim1.Init.Prescaler + 1)) - 1;
-		  uint32_t pulse_width = (duty_cycle * period) / 100;
+		  uint32_t pulse_width = (desired_duty_cycle * period) / 100;
 
 		  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pulse_width);
 
